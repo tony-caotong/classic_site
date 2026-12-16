@@ -1,0 +1,925 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="从以太网头到 FCS，查看 ICMPv4、ICMPv6 和 ARP 的示例帧，切换 802.1Q VLAN 标签，对比字段偏移、帧长与校验值。">
+  <title>网络报文结构 · Classic Site</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #10243e;
+      --muted: #607087;
+      --paper: #f4f1e9;
+      --card: rgba(255, 255, 255, 0.76);
+      --line: rgba(16, 36, 62, 0.13);
+      --blue: #326ce5;
+      --blue-dark: #2055bb;
+      --blue-soft: #e8efff;
+      --shadow: 0 24px 70px rgba(25, 51, 83, 0.13);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      min-height: 100%;
+      background: var(--paper);
+    }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 82% 12%, rgba(50, 108, 229, 0.13), transparent 28rem),
+        linear-gradient(rgba(16, 36, 62, 0.045) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(16, 36, 62, 0.045) 1px, transparent 1px),
+        var(--paper);
+      background-size: auto, 48px 48px, 48px 48px, auto;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .page {
+      width: min(1180px, calc(100% - 48px));
+      min-height: 100vh;
+      margin: 0 auto;
+      padding: 28px 0 64px;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 28px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 11px;
+      color: var(--ink);
+      font-size: 14px;
+      font-weight: 750;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    .brand-mark {
+      display: grid;
+      width: 34px;
+      height: 34px;
+      place-items: center;
+      border-radius: 10px;
+      color: white;
+      background: var(--ink);
+      box-shadow: 0 8px 20px rgba(16, 36, 62, 0.2);
+    }
+
+    .brand-mark svg {
+      width: 18px;
+      height: 18px;
+    }
+    .brand, .home { text-decoration: none; }
+    .home, button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 650;
+      color: var(--blue-dark);
+    }
+    .home:hover { text-decoration: underline; }
+    main {
+      display: grid;
+      grid-template-columns: clamp(286px, 26vw, 326px) minmax(0, 1fr);
+      gap: clamp(26px, 4vw, 56px);
+      align-items: start;
+      margin-top: 36px;
+    }
+    .controls { position: sticky; top: 28px; }
+    .eyebrow {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--blue-dark);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+    .eyebrow::before { content: ""; width: 28px; height: 2px; background: var(--blue); }
+    h1 {
+      margin: 14px 0 26px;
+      font-size: clamp(36px, 3.15vw, 44px);
+      letter-spacing: -.035em;
+      line-height: 1.18;
+    }
+    .settings, figure {
+      border: 1px solid var(--line);
+      border-radius: 22px;
+      background: white;
+      box-shadow: 0 12px 38px rgba(25,51,83,.08);
+    }
+    .settings {
+      display: grid;
+      gap: 20px;
+      padding: 20px;
+      background: var(--card);
+    }
+    .protocols {
+      display: flex;
+      gap: 3px;
+      padding: 4px;
+      border-radius: 12px;
+      background: #e9eef6;
+    }
+    .protocols label {
+      flex: 1;
+      text-align: center;
+      font-size: 14px;
+      line-height: 38px;
+      font-weight: 650;
+      border-radius: 9px;
+      cursor: pointer;
+    }
+    .protocols label:hover { color: var(--blue-dark); }
+    .protocols input:checked + label {
+      background: var(--blue);
+      color: white;
+      box-shadow: 0 2px 6px rgba(32,85,187,.22);
+    }
+    input:focus-visible + label, :is(a,button,select):focus-visible {
+      outline: 3px solid var(--blue-dark);
+      outline-offset: 3px;
+    }
+    .hidden-input {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: -1px;
+      clip-path: inset(50%);
+    }
+    .kind, .tag {
+      display: flex;
+      font-weight: 600;
+      font-size: 14px;
+      gap: 8px;
+    }
+    .kind { flex-direction: column; }
+    select, button { font-family: inherit; cursor: pointer; }
+    select {
+      width: 100%;
+      border-radius: 10px;
+      background: white;
+      color: var(--ink);
+      border: 1px solid #cad4e1;
+      font-size: 16px;
+      padding: 0 12px;
+      min-height: 44px;
+    }
+    .tag {
+      align-items: center;
+      justify-content: space-between;
+      min-height: 32px;
+      cursor: pointer;
+    }
+    .switch {
+      width: 43px;
+      height: 25px;
+      background: #7888a0;
+      border-radius: 20px;
+      padding: 3px;
+    }
+    .switch::before {
+      display: block;
+      content: "";
+      width: 19px;
+      height: 19px;
+      border-radius: 50%;
+      background: white;
+      box-shadow: 0 1px 4px #12223e33;
+    }
+    #vlan:checked + label .switch { background: var(--blue); }
+    #vlan:checked + label .switch::before { transform: translateX(18px); }
+    button {
+      min-height: 44px;
+      border-radius: 10px;
+      border: 1px solid #cbdbfe;
+      background: var(--blue-soft);
+    }
+    button:hover { background: #dbe7ff; }
+    button:disabled { cursor: wait; }
+    .note {
+      margin: 18px 4px 0;
+      font-size: 13px;
+      color: #4d6077;
+      line-height: 1.8;
+    }
+    figure { margin: 0; padding: 20px 26px 24px; min-width: 0; }
+    .drawing svg { display: block; width: 100%; }
+    #error { color: #8b3218; }
+    @media (max-width: 860px) {
+      .page { width: min(100% - 32px, 740px); padding: 18px 0 24px; }
+      header { padding-bottom: 18px; }
+      main { gap: 16px; grid-template-columns: 1fr; margin-top: 24px; }
+      .controls { position: relative; top: auto; min-width: 0; }
+      h1 { margin: 0 0 16px; font-size: 32px; }
+      .eyebrow { display: none; }
+      .settings { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 14px; gap: 12px 16px; }
+      .protocols { grid-column: 1 / -1; }
+      .kind { font-size: 13px; }
+      .tag { flex-direction: column; font-size: 13px; gap: 12px; }
+      .tag span:first-child { white-space: nowrap; }
+      .note { margin: 10px 2px 0; font-size: 12px; }
+      .settings button { position: absolute; right: 0; top: 0; padding: 0 12px; min-height: 38px; }
+      figure { padding: 14px; border-radius: 16px; }
+    }
+    @media (max-width: 540px) {
+      .page { width: calc(100% - 24px); }
+      .settings { padding: 10px; gap: 10px; border-radius: 16px; }
+      figure { padding: 10px 8px 14px; }
+      h1 { font-size: 28px; line-height: 38px; }
+      .tag .suffix { display: none; }
+    }
+    @media (max-width: 360px) {
+      .settings button { padding: 0 8px; gap: 4px; font-size: 13px; }
+      .brand { font-size: 12px; gap: 8px; }
+      h1 { font-size: 25px; }
+    }
+  </style>
+  <style id="diagram-style">
+    .wire-layout {
+      font:
+        14px system-ui,
+        -apple-system,
+        BlinkMacSystemFont,
+        "PingFang SC",
+        "Microsoft YaHei",
+        sans-serif;
+      --bg: #fff;
+      --ink: #14273d;
+      --c1: #277ee7;
+      --c2: #009b8f;
+      --c3: #ed8025;
+      --c4: #14273d;
+    }
+    .wire-layout .base {
+      fill: var(--bg);
+    }
+    .wire-layout text {
+      text-anchor: middle;
+      fill: var(--ink);
+      font-variant-numeric: tabular-nums;
+    }
+    .wire-layout .left {
+      text-anchor: start;
+    }
+    .wire-layout .right {
+      text-anchor: end;
+    }
+    .wire-layout .title {
+      font-size: 19px;
+      font-weight: 600;
+    }
+
+    .wire-layout .small,
+    .wire-layout .mono {
+      font-size: 12px;
+      fill: color-mix(in srgb, var(--ink) 74%, var(--bg));
+    }
+    .wire-layout .mono {
+      font-family: ui-monospace, Menlo, monospace;
+    }
+    .wire-layout .s1 {
+      --c: var(--c1);
+    }
+    .wire-layout .s2 {
+      --c: var(--c2);
+    }
+    .wire-layout .s3 {
+      --c: var(--c3);
+    }
+    .wire-layout .s4 {
+      --c: var(--c4);
+    }
+    .wire-layout .band {
+      fill: color-mix(in srgb, var(--c) 10%, var(--bg));
+    }
+    .wire-layout .focus {
+      fill: color-mix(in srgb, var(--c) 23%, var(--bg));
+    }
+    .wire-layout .label {
+      fill: color-mix(in srgb, var(--c) 42%, var(--ink));
+      font-weight: 600;
+    }
+    .wire-layout .stripe {
+      fill: var(--c);
+    }
+
+    .wire-layout .value {
+      font-size: 14px;
+      font-weight: 500;
+    }
+    .wire-layout.narrow text {
+      font-size: 12px;
+    }
+    .wire-layout.narrow .title {
+      font-size: 16px;
+    }
+    .wire-layout.narrow .mono,
+    .wire-layout.narrow .small {
+      font-size: 11px;
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header>
+      <a href="./" class="brand" aria-label="Classic Site 首页">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M4 6.5 12 2l8 4.5v9L12 20l-8 4.5z"/>
+            <path d="m8.5 9 3.5 2 3.5-2M12 11v4"/>
+          </svg>
+        </span>
+        Classic Site
+      </a>
+      <a href="./" class="home">
+        <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path d="M16 10H4m5-5-5 5 5 5"/>
+        </svg>
+        返回首页
+      </a>
+    </header>
+    <main>
+      <div class="controls">
+        <div class="eyebrow" lang="en">Packet layout</div>
+        <h1>网络报文结构</h1>
+        <div class="settings">
+          <div role="radiogroup" class="protocols" aria-label="协议">
+            <input class="hidden-input" type="radio" id="icmpv4" name="protocol" value="icmpv4" checked>
+            <label for="icmpv4">ICMPv4</label>
+            <input class="hidden-input" type="radio" id="icmpv6" name="protocol" value="icmpv6">
+            <label for="icmpv6">ICMPv6</label>
+            <input class="hidden-input" type="radio" id="arp" name="protocol" value="arp">
+            <label for="arp">ARP</label>
+          </div>
+          <div class="kind">
+            <label for="kind">报文类型</label>
+            <select id="kind"></select>
+          </div>
+          <div>
+            <input class="hidden-input" type="checkbox" id="vlan" role="switch" aria-label="802.1Q VLAN 标签">
+            <label class="tag" for="vlan">
+              <span>802.1Q VLAN<span class="suffix"> 标签</span></span>
+              <span class="switch" aria-hidden="true"></span>
+            </label>
+          </div>
+          <button id="save" type="button" title="将当前报文结构保存为 PNG 图片">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/>
+            </svg>
+            保存图片
+          </button>
+        </div>
+        <p id="error" role="alert" hidden>图片生成失败，请重试。</p>
+        <p class="note">示例帧从目的 MAC 开始计数。插入 VLAN 标签后，EtherType 及后续字段向后移动 4&nbsp;字节。</p>
+      </div>
+      <figure aria-label="以太网帧字段与字节偏移">
+        <div class="drawing" aria-live="polite" aria-atomic="true"></div>
+        <noscript>请启用 JavaScript 查看交互报文图。</noscript>
+      </figure>
+    </main>
+  </div>
+  <script>
+    "use strict";
+    // The selector keys 33 and 34 represent ICMPv4 type 3 with codes 3 and 4.
+    const types = {
+      arp: [
+        [1, "ARP 请求 · 广播"],
+        [2, "ARP 应答 · 单播"],
+      ],
+      4: [
+        [8, "Ping 请求"],
+        [0, "Ping 应答"],
+        [33, "端口不可达"],
+        [34, "需要分片"],
+        [11, "TTL 超时"],
+      ],
+      6: [
+        [135, "NS 邻居请求"],
+        [136, "NA 邻居通告"],
+        [133, "RS 路由器请求"],
+        [134, "RA 路由器通告"],
+        [128, "Ping 请求"],
+        [129, "Ping 应答"],
+        [2, "包过大"],
+      ],
+    };
+    const w16 = (x) => [(x >>> 8) & 255, x & 255],
+      w32 = (x) => [...w16(x >>> 16), ...w16(x)];
+    const bytes = (s) => s.split(":").map((x) => parseInt(x, 16));
+    const ip6 = (s) => {
+      const [p, q = ""] = s.split("::"),
+        a = p ? p.split(":") : [],
+        b = q ? q.split(":") : [];
+      return [...a, ...Array(8 - a.length - b.length).fill("0"), ...b].flatMap((x) => w16(parseInt(x, 16)));
+    };
+    const hx = (x) => x.toString(16).padStart(2, "0").toUpperCase();
+    const hex = (x) => "0x" + w16(x).map(hx).join("");
+    function sum(data) {
+      let n = 0;
+      for (let i = 0; i < data.length; i += 2) n += data[i] * 256 + (data[i + 1] || 0);
+      while (n > 65535) n = (n & 65535) + (n >>> 16);
+      return 65535 - n;
+    }
+    function fcs(arr) {
+      let c = 0xffffffff;
+      for (const b of arr) {
+        c ^= b;
+        for (let i = 0; i < 8; i++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0);
+      }
+      return w32(~c).reverse().map(hx).join(" ");
+    }
+
+    const ipv4Bytes = (s) => s.split(".").map(Number);
+    function ethernetHeader(destination, source, tagged, etherType) {
+      return [...bytes(destination), ...bytes(source), ...(tagged ? [0x81, 0, 0, 100] : []), ...w16(etherType)];
+    }
+    function icmpFrame(v, k, tag) {
+      const ipv4 = v === 4,
+        ns = k === 135,
+        na = k === 136,
+        rs = k === 133,
+        ra = k === 134,
+        echo = [8, 0, 128, 129].includes(k);
+      const type = [33, 34].includes(k) ? 3 : k,
+        code = k === 33 ? 3 : k === 34 ? 4 : 0;
+      const title = types[v].find((a) => a[0] === k)[1];
+      const rev = na || ra || k === 0 || k === 129,
+        hop = ipv4 || echo || k === 2 ? 64 : 255;
+      const A = "02:00:00:00:00:10",
+        B = "02:00:00:00:00:20",
+        G = "02:00:00:00:00:01";
+      const a = ipv4 ? "192.0.2.10" : "2001:db8:1::10",
+        b = ipv4 ? "192.0.2.20" : "2001:db8:1::20";
+      const src = ra ? "fe80::1" : rs ? "fe80::10" : rev ? b : a;
+      const dst = ns ? "ff02::1:ff00:20" : rs ? "ff02::2" : ra ? "ff02::1" : rev ? a : b;
+      const sm = ra ? G : rev ? B : A,
+        dm = ns ? "33:33:ff:00:00:20" : rs ? "33:33:00:00:00:02" : ra ? "33:33:00:00:00:01" : rev ? A : B;
+      const ether = ethernetHeader(dm, sm, tag, ipv4 ? 0x0800 : 0x86dd);
+      const pad = Array.from({ length: 32 }, (_, i) => i);
+      const option = [na ? 2 : 1, 1, ...bytes(sm)];
+      let rest = [];
+      if (echo) rest = [0, 42, 0, 1, ...pad];
+      if (ns || na) rest = [...w32(na ? 0x60000000 : 0), ...ip6(b), ...option];
+      if (rs) rest = [...w32(0), ...option];
+      if (ra)
+        rest = [
+          64,
+          128,
+          ...w16(1800),
+          ...w32(0),
+          ...w32(0),
+          ...option,
+          3,
+          4,
+          64,
+          128,
+          ...w32(3600),
+          ...w32(1800),
+          ...w32(0),
+          ...ip6("2001:db8:1::"),
+        ];
+      const v4ip = (n, pr, from, to, ttl) => {
+        let h = [
+          69,
+          0,
+          ...w16(n),
+          18,
+          52,
+          64,
+          0,
+          ttl,
+          pr,
+          0,
+          0,
+          ...ipv4Bytes(from),
+          ...ipv4Bytes(to),
+        ];
+        h.splice(10, 2, ...w16(sum(h)));
+        return h;
+      };
+      if (!echo && ipv4)
+        rest = [
+          ...w32(k === 34 ? 1400 : 0),
+          ...v4ip(k === 34 ? 1500 : 60, 17, b, a, k === 11 ? 1 : 64),
+          ...w16(30000),
+          ...w16(8080),
+          ...w16(k === 34 ? 1480 : 40),
+          0,
+          0,
+        ];
+      if (k === 2)
+        rest = [
+          ...w32(1400),
+          96,
+          0,
+          0,
+          0,
+          ...w16(1460),
+          17,
+          64,
+          ...ip6(b),
+          ...ip6(a),
+          ...w16(30000),
+          ...w16(8080),
+          ...w16(1460),
+          0,
+          1,
+          ...Array(1184).fill(0),
+        ];
+      const icmp = [type, code, 0, 0, ...rest];
+      const pseudo = ipv4 ? [] : [...ip6(src), ...ip6(dst), ...w32(icmp.length), ...w32(58)];
+      const ck = sum([...pseudo, ...icmp]);
+      icmp.splice(2, 2, ...w16(ck));
+      const ip = ipv4
+        ? v4ip(20 + icmp.length, 1, src, dst, hop)
+        : [96, 0, 0, 0, ...w16(icmp.length), 58, hop, ...ip6(src), ...ip6(dst)];
+      const frame = [...ether, ...ip, ...icmp],
+        crc = fcs(frame);
+      return {
+        ipv4,
+        ns,
+        na,
+        rs,
+        ra,
+        echo,
+        title,
+        hop,
+        type,
+        code,
+        src,
+        dst,
+        sm,
+        dm,
+        ether,
+        ip,
+        icmp,
+        ck,
+        frame,
+        crc,
+      };
+    }
+    function arpFrame(op, tag) {
+      const request = op === 1;
+      const A = { mac: "02:00:00:00:00:10", ip: "192.0.2.10" };
+      const B = { mac: "02:00:00:00:00:20", ip: "192.0.2.20" };
+      const [sender, target] = request ? [A, B] : [B, A];
+      const dm = request ? "ff:ff:ff:ff:ff:ff" : target.mac;
+      const tha = request ? "00:00:00:00:00:00" : target.mac;
+      const ether = ethernetHeader(dm, sender.mac, tag, 0x0806);
+      const arp = [
+        0, 1, 8, 0, 6, 4, 0, op,
+        ...bytes(sender.mac), ...ipv4Bytes(sender.ip),
+        ...bytes(tha), ...ipv4Bytes(target.ip),
+      ];
+      // Insert the optional VLAN tag into an already padded ARP frame.
+      const padding = Array(18).fill(0);
+      const frame = [...ether, ...arp, ...padding];
+      return {
+        request,
+        sender,
+        target,
+        dm,
+        tha,
+        sm: sender.mac,
+        ether,
+        arp,
+        padding,
+        frame,
+        crc: fcs(frame),
+        title: request ? "ARP 请求 · 广播" : "ARP 应答 · 单播",
+      };
+    }
+
+    function layout(v, k, tag, width) {
+      const isArp = v === "arp";
+      const data = isArp ? arpFrame(k, tag) : icmpFrame(v, k, tag);
+      const { title, sm, dm, ether, frame, crc } = data;
+      const { request, sender, target, tha, arp, padding } = data;
+      const { ipv4, ns, na, rs, ra, echo, hop, type, code, src, dst, ip, icmp, ck } = data;
+      const heading = isArp ? title : "ICMPv" + v + " · " + title;
+      const layers = isArp
+        ? [
+            [ether.length, 1],
+            [arp.length, 3],
+            [padding.length, 2],
+            [4, 4],
+          ]
+        : [
+            [ether.length, 1],
+            [ip.length, 2],
+            [icmp.length, 3],
+            [4, 4],
+          ];
+      const tight = width < 540,
+        tiny = width < 425,
+        mid = width < 630;
+      const X = frame.length >= 1000 ? (tight ? 73 : 84) : tight ? 59 : 72,
+        W = width - X;
+      let y = 0,
+        p = 0,
+        out = "",
+        tone = 1;
+      const text = (x, base, content, c = "") => {
+        out += '<text class="' + c + '" x="' + x + '" y="' + base + '">' + content + "</text>";
+      };
+      const rect = (x, Y, w, h, c, r = 0) => {
+        out +=
+          '<rect class="' + c + '" x="' + x + '" y="' + Y + '" width="' + w + '" height="' + h + '" rx="' + r + '"/>';
+      };
+      function section(n, name, info) {
+        tone = n;
+        rect(X, y + 7, 3, 14, "stripe s" + tone, 1);
+        text(X + 11, y + 19, name, "left label s" + tone);
+        text(width - 3, y + 19, info, "right small");
+        y += 29;
+      }
+      function row(n, cells) {
+        const base = p,
+          limit = p + n - 1,
+          unit = cells.reduce((s, c) => s + c[0], 0);
+        const stacked = cells.some((c) => c[2] !== undefined && c[2] !== "") && !(cells.length === 1 && !tiny);
+        const h = stacked ? (tight ? 43 : 46) : tight ? 30 : 33;
+        text(X - 9, y + h / 2 + 4, base === limit ? String(base) : base + "–" + limit, "mono right");
+
+        // Keep short bit fields legible on phones without changing the byte offsets.
+        const minWidth = 26;
+        const fixed = cells.filter((c) => (W * c[0]) / unit < minWidth);
+        const total = unit - fixed.reduce((s, c) => s + c[0], 0);
+        let left = X;
+        for (const [span, name, value, highlight] of cells) {
+          const w = (W * span) / unit < minWidth ? minWidth : ((W - fixed.length * minWidth) * span) / total,
+            ctr = left + w / 2;
+          rect(left + 0.6, y, w - 1.2, h - 1, (highlight ? "focus" : "band") + " s" + tone, 2.5);
+          if (stacked) {
+            text(ctr, y + h / 2 - 4, name, "small");
+            text(ctr, y + h / 2 + 13, value, "value" + (highlight ? " label s" + tone : ""));
+          } else if (value !== undefined && value !== "") {
+            text(left + 13, y + h / 2 + 4.5, name, "left small");
+            text(left + w - 13, y + h / 2 + 4.5, value, "right value" + (highlight ? " label s" + tone : ""));
+          } else text(ctr, y + h / 2 + 4.5, name, "value");
+          left += w;
+        }
+        p += n;
+        y += h;
+      }
+      const one = (n, name, value, focus = false) => row(n, [[1, name, value, focus]]);
+
+      text(2, 26, heading, "title left");
+      text(
+        width - 2,
+        26,
+        (tight ? "含 FCS " : "以太网帧长度（含 FCS）  ") + (frame.length + 4) + " B",
+        "right small"
+      );
+      y = 41;
+      let x = 0;
+      for (const [len, n] of layers) {
+        const w = (width * len) / (frame.length + 4);
+        rect(x, y, Math.max(0.3, w - 1), 6, "stripe s" + n, 1);
+        x += w;
+      }
+      y += 11;
+      text(X - 9, y + 19, tight ? "偏移 B" : "帧偏移 B", "small right");
+      section(1, "Ethernet II", ether.length + " B" + (tag ? " · VLAN 100" : " · 无 VLAN"));
+
+      const destinationLabel = isArp
+        ? request
+          ? "目的 MAC · 广播"
+          : "目的 MAC · 请求方"
+        : ns && !mid
+          ? "目的 MAC · 请求节点组播"
+          : "目的 MAC";
+      one(6, destinationLabel, dm, isArp || ns);
+      one(6, "源 MAC", sm);
+      if (tag)
+        row(4, [
+          [16, "TPID", "0x8100"],
+          [16, "TCI · VID 100", "0x0064"],
+        ]);
+      one(2, "EtherType", isArp ? "0x0806 → ARP" : ipv4 ? "0x0800 → IPv4" : "0x86DD → IPv6", true);
+      y += 8;
+      if (isArp) {
+        section(3, "ARP", arp.length + " B · Ethernet / IPv4");
+        row(4, [
+          [2, "硬件类型 HTYPE", "0x0001 · Ethernet"],
+          [2, "协议类型 PTYPE", "0x0800 · IPv4"],
+        ]);
+        row(4, [
+          [1, tight ? "HLEN" : "硬件地址长度 HLEN", "6 B"],
+          [1, tight ? "PLEN" : "协议地址长度 PLEN", "4 B"],
+          [2, tight ? "操作码 OP" : "操作码 OPER", request ? "1 · Request" : "2 · Reply", true],
+        ]);
+        one(6, "发送方 MAC · SHA", sender.mac, !request);
+        one(4, "发送方 IPv4 · SPA", sender.ip, !request);
+        one(6, request ? "目标 MAC · THA（待解析）" : "目标 MAC · THA", tha, request);
+        one(4, "目标 IPv4 · TPA", target.ip, request);
+        y += 9;
+        tone = 2;
+        one(padding.length, "以太网填充 · Padding", "18 B · 全零");
+      } else {
+        section(2, ipv4 ? "IPv4 首部" : "IPv6 基本首部", ipv4 ? "20 B · 无选项" : "40 B · 无扩展头");
+        if (ipv4) {
+          row(4, [
+            [4, "版本", "4"],
+            [4, "IHL", "5"],
+            [8, tight ? "DS/ECN" : "DSCP / ECN", "0 / 0"],
+            [16, "总长度", 20 + icmp.length + " B"],
+          ]);
+          row(4, [
+            [16, "标识 ID", "0x1234"],
+            [3, "标志", "DF"],
+            [13, "分片偏移", "0"],
+          ]);
+          row(4, [
+            [8, "TTL", 64],
+            [8, tight ? "协议" : "Protocol", "1", true],
+            [16, "首部校验和", hex(ip[10] * 256 + ip[11])],
+          ]);
+        } else {
+          row(4, [
+            [4, "版本", "6"],
+            [8, "流量类别", "0"],
+            [20, "流标签", "0"],
+          ]);
+          row(4, [
+            [16, "载荷长度", icmp.length + " B"],
+            [8, mid ? "下一首部" : "Next Header", "58", true],
+            [8, mid ? "跳数限制" : "Hop Limit", hop],
+          ]);
+        }
+        one(ipv4 ? 4 : 16, "源地址", src);
+        one(ipv4 ? 4 : 16, ns ? "目的地址 · 请求节点组播" : "目的地址", dst, ns);
+        y += 8;
+        section(3, "ICMPv" + v + "  ·  " + title, icmp.length + " B");
+        row(4, [
+          [8, tight ? "Type" : "Type · 8 位", type, true],
+          [8, tight ? "Code" : "Code · 8 位", code],
+          [16, tight ? "校验和" : "校验和 · 16 位", hex(ck)],
+        ]);
+        if (echo) {
+          row(4, [
+            [16, "标识符 · 16 位", "0x002A"],
+            [16, "序列号 · 16 位", "1"],
+          ]);
+          one(32, "回显数据 · 32 B", "00 01 02 … 1E 1F");
+        } else if (ns || na || rs || ra) {
+          if (ra) {
+            row(4, [
+              [8, "默认跳数", "64"],
+              [8, "M / O", "1 / 0"],
+              [16, "路由器寿命", "1800 s"],
+            ]);
+            one(4, "可达时间", "0");
+            one(4, "重传计时器", "0");
+          } else if (na) one(4, "R / S / O · 其余位保留", "0 / 1 / 1");
+          else one(4, "保留字段", "0x00000000");
+          if (ns || na) one(16, "目标地址 · Target Address", "2001:db8:1::20", true);
+          row(2, [
+            [1, "选项类型", na ? "2 · 目标 MAC" : "1 · 源 MAC"],
+            [1, "选项长度", "1 × 8 B"],
+          ]);
+          one(6, na ? "目标链路层地址" : "源链路层地址", sm);
+          if (ra) {
+            one(4, "前缀信息 · 类型 3，长度 4", "/64   L=1   A=0");
+            one(4, "有效期", "3600 s");
+            one(4, "首选期", "1800 s");
+            one(4, "保留字段", "0");
+            one(16, "前缀", "2001:db8:1::");
+          }
+        } else {
+          if (k === 34)
+            row(4, [
+              [16, "未使用", "0"],
+              [16, "下一跳 MTU", "1400 B"],
+            ]);
+          else if (k === 2) one(4, "下一跳 MTU", "1400 B");
+          else one(4, "未使用", "0x00000000");
+          one(icmp.length - 8, "引用的原始 IP 报文开头", ipv4 ? "20 B 首部 + 8 B 数据" : "40 B 首部 + 1192 B 数据");
+        }
+        y += 8;
+      }
+      tone = 4;
+      one(4, "以太网帧尾 · FCS", crc);
+      if (p !== frame.length + 4) throw Error("frame length");
+      y += 9;
+      text(
+        2,
+        y + 14,
+        tight ? "从目的 MAC 起算 · 单位为字节" : "偏移从目的 MAC 的首字节 0 起算 · B 表示字节",
+        "small left"
+      );
+      text(width - 2, y + 14, "不含 FCS " + frame.length + " B", "small right");
+      y += 22;
+
+      const description =
+        heading + "，" + (tag ? "VLAN 100" : "无 VLAN") + "，含 FCS " + (frame.length + 4) + " 字节";
+      return (
+        '<svg xmlns="http://www.w3.org/2000/svg" class="wire-layout' +
+        (tight ? " narrow" : "") +
+        '" width="' +
+        width +
+        '" height="' +
+        y +
+        '" role="img" aria-label="' +
+        description +
+        '"><rect class="base" width="100%" height="100%"/>' +
+        out +
+        "</svg>"
+      );
+    }
+
+    const select = document.querySelector("#kind");
+    const vlan = document.querySelector("#vlan");
+    const drawing = document.querySelector(".drawing");
+    const protocols = document.querySelector(".protocols");
+    const save = document.querySelector("#save");
+    const error = document.querySelector("#error");
+    const versions = { icmpv4: 4, icmpv6: 6, arp: "arp" };
+    const choices = new Map();
+    let version;
+    let lastWidth = 0;
+
+    function render() {
+      const width = Math.floor(drawing.getBoundingClientRect().width);
+      if (!width) return;
+      lastWidth = width;
+      const kind = Number(select.value);
+      choices.set(version, { kind, tagged: vlan.checked });
+      drawing.innerHTML = layout(version, kind, vlan.checked, width);
+    }
+    function switchProtocol() {
+      version = versions[protocols.querySelector(":checked").value];
+      const options = types[version];
+      const previous = choices.get(version);
+      select.replaceChildren(...options.map(([key, name]) => new Option(name, key)));
+      select.value = previous?.kind ?? options[0][0];
+      vlan.checked = previous?.tagged ?? false;
+      render();
+    }
+    protocols.addEventListener("change", switchProtocol);
+    select.addEventListener("change", render);
+    vlan.addEventListener("change", render);
+    switchProtocol();
+    new ResizeObserver(() => {
+      if (Math.floor(drawing.getBoundingClientRect().width) !== lastWidth) render();
+    }).observe(drawing);
+
+    // Export the selected frame at a fixed resolution, including on narrow screens.
+    save.addEventListener("click", async () => {
+      save.disabled = true;
+      error.hidden = true;
+      try {
+        const filename =
+          protocols.querySelector(":checked").value +
+          "-" +
+          select.selectedOptions[0].text +
+          (vlan.checked ? "-vlan100" : "") +
+          ".png";
+        const markup = layout(version, Number(select.value), vlan.checked, 840);
+        const css = document.querySelector("#diagram-style").textContent;
+        const svg = markup.replace("</svg>", "<style>" + css + "</style></svg>");
+        const image = new Image();
+        image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+        await image.decode();
+        const canvas = document.createElement("canvas");
+        const margin = 24;
+        canvas.width = (image.width + margin * 2) * 3;
+        canvas.height = (image.height + margin * 2) * 3;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#fff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.scale(3, 3);
+        ctx.drawImage(image, margin, margin);
+        const png = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+        const link = document.createElement("a");
+        link.download = filename;
+        link.href = URL.createObjectURL(png);
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+      } catch {
+        error.hidden = false;
+      } finally {
+        save.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
