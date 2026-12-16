@@ -96,7 +96,7 @@
     }
 
     main {
-      padding-top: clamp(72px, 12vh, 132px);
+      padding-top: clamp(48px, 9vh, 116px);
     }
 
     .eyebrow {
@@ -139,7 +139,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      margin: clamp(64px, 10vh, 104px) 0 18px;
+      margin: clamp(40px, 7vh, 88px) 0 18px;
     }
 
     .section-heading h2 {
@@ -155,10 +155,16 @@
       font-size: 12px;
     }
 
+    .shortcuts {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px;
+    }
+
     .shortcut {
       position: relative;
       display: grid;
-      grid-template-columns: minmax(0, 1fr) 220px;
+      grid-template-columns: minmax(0, 1fr) 28%;
       min-height: 276px;
       overflow: hidden;
       border: 1px solid rgba(50, 108, 229, 0.22);
@@ -196,7 +202,7 @@
       flex-direction: column;
       align-items: flex-start;
       justify-content: space-between;
-      padding: clamp(30px, 5vw, 48px);
+      padding: clamp(24px, 2.6vw, 36px);
     }
 
     .tag {
@@ -222,7 +228,7 @@
 
     .shortcut h3 {
       margin: 24px 0 10px;
-      font-size: clamp(25px, 4vw, 40px);
+      font-size: clamp(23px, 2.2vw, 30px);
       letter-spacing: -0.035em;
       line-height: 1.13;
     }
@@ -289,6 +295,20 @@
       height: 100%;
     }
 
+    .packets {
+      --blue: #078777;
+      --blue-dark: #076c61;
+      --blue-soft: #ddf5ee;
+    }
+
+    .packets .visual {
+      background: #10383e;
+    }
+
+    .packets .tag::before {
+      box-shadow: 0 0 0 4px rgba(7, 135, 119, 0.12);
+    }
+
     footer {
       display: flex;
       justify-content: space-between;
@@ -296,6 +316,16 @@
       margin-top: 32px;
       color: var(--muted);
       font-size: 12px;
+    }
+
+    @media (max-width: 960px) {
+      .shortcuts {
+        grid-template-columns: 1fr;
+      }
+
+      .shortcut h3 {
+        font-size: 26px;
+      }
     }
 
     @media (max-width: 720px) {
@@ -308,23 +338,18 @@
         padding-bottom: 18px;
       }
 
-      main {
-        padding-top: 64px;
-      }
+      main { padding-top: 44px; }
 
       h1 {
         font-size: clamp(42px, 14vw, 64px);
+        text-wrap: balance;
       }
 
-      .shortcut {
-        grid-template-columns: 1fr;
-      }
-
-      .visual {
-        min-height: 150px;
-        border-top: 1px solid rgba(50, 108, 229, 0.16);
-        border-left: 0;
-      }
+      .shortcut { grid-template-columns: minmax(0, 1fr) 23%; }
+      .shortcut-content { padding: 22px 18px; }
+      .shortcut h3 { margin-top: 16px; font-size: clamp(18px, 5vw, 26px); }
+      .shortcut p { font-size: 14px; }
+      .open-link { margin-top: 18px; }
 
       footer {
         flex-direction: column;
@@ -364,49 +389,86 @@
 
       <div class="section-heading">
         <h2>快捷入口</h2>
-        <span>01 item</span>
+        <span>02 items</span>
       </div>
 
-      <a class="shortcut" href="kubernetes-ai-gateway-kind-map.html" aria-label="打开 Kubernetes AI Gateway Kind 归属地图">
-        <div class="shortcut-content">
-          <div>
-            <span class="tag">交互地图</span>
-            <h3>Kubernetes AI Gateway<br>Kind 归属地图</h3>
-            <p>梳理 Kubernetes、Gateway API、Envoy Gateway 与 AI Gateway 生态中的资源 Kind、所属项目及依赖关系。</p>
+      <div class="shortcuts">
+        <a class="shortcut" href="kubernetes-ai-gateway-kind-map.html" aria-label="打开 Kubernetes AI Gateway Kind 归属地图">
+          <div class="shortcut-content">
+            <div>
+              <span class="tag">交互地图</span>
+              <h3>Kubernetes AI Gateway<br>Kind 归属地图</h3>
+              <p>梳理 Kubernetes、Gateway API、Envoy Gateway 与 AI Gateway 生态中的资源 Kind、所属项目及依赖关系。</p>
+            </div>
+            <span class="open-link">
+              打开地图
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <path d="M4 10h12M11 5l5 5-5 5"/>
+              </svg>
+            </span>
           </div>
-          <span class="open-link">
-            打开地图
-            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-              <path d="M4 10h12M11 5l5 5-5 5"/>
-            </svg>
-          </span>
-        </div>
 
-        <div class="visual" aria-hidden="true">
-          <svg class="network" viewBox="0 0 220 276" fill="none">
-            <g stroke="#7da4ff" stroke-opacity=".48" stroke-width="1.2">
-              <path d="M35 54 104 91l69-43M104 91l8 91M35 54l12 142 65-14 61-134 12 154-73-20"/>
-              <path d="m47 196 138 6M35 54l138-6" stroke-dasharray="4 5"/>
-            </g>
-            <g fill="#326ce5" stroke="#b8ccff" stroke-width="2">
-              <circle cx="35" cy="54" r="8"/>
-              <circle cx="173" cy="48" r="7"/>
-              <circle cx="104" cy="91" r="11"/>
-              <circle cx="47" cy="196" r="7"/>
-              <circle cx="112" cy="182" r="10"/>
-              <circle cx="185" cy="202" r="8"/>
-            </g>
-            <g fill="#fff">
-              <circle cx="35" cy="54" r="2"/>
-              <circle cx="173" cy="48" r="2"/>
-              <circle cx="104" cy="91" r="3"/>
-              <circle cx="47" cy="196" r="2"/>
-              <circle cx="112" cy="182" r="3"/>
-              <circle cx="185" cy="202" r="2"/>
-            </g>
-          </svg>
-        </div>
-      </a>
+          <div class="visual" aria-hidden="true">
+            <svg class="network" viewBox="0 0 220 276" fill="none">
+              <g stroke="#7da4ff" stroke-opacity=".48" stroke-width="1.2">
+                <path d="M35 54 104 91l69-43M104 91l8 91M35 54l12 142 65-14 61-134 12 154-73-20"/>
+                <path d="m47 196 138 6M35 54l138-6" stroke-dasharray="4 5"/>
+              </g>
+              <g fill="#326ce5" stroke="#b8ccff" stroke-width="2">
+                <circle cx="35" cy="54" r="8"/>
+                <circle cx="173" cy="48" r="7"/>
+                <circle cx="104" cy="91" r="11"/>
+                <circle cx="47" cy="196" r="7"/>
+                <circle cx="112" cy="182" r="10"/>
+                <circle cx="185" cy="202" r="8"/>
+              </g>
+              <g fill="#fff">
+                <circle cx="35" cy="54" r="2"/>
+                <circle cx="173" cy="48" r="2"/>
+                <circle cx="104" cy="91" r="3"/>
+                <circle cx="47" cy="196" r="2"/>
+                <circle cx="112" cy="182" r="3"/>
+                <circle cx="185" cy="202" r="2"/>
+              </g>
+            </svg>
+          </div>
+        </a>
+
+        <a class="shortcut packets" href="network-packets.html" aria-label="打开网络报文结构">
+          <div class="shortcut-content">
+            <div>
+              <span class="tag">交互图解</span>
+              <h3>网络报文结构</h3>
+              <p>从以太网头到帧尾，逐字段查看 ICMPv4、ICMPv6 和 ARP 报文。切换 VLAN 标签，对比字节偏移。</p>
+            </div>
+            <span class="open-link">
+              查看报文
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <path d="M4 10h12M11 5l5 5-5 5"/>
+              </svg>
+            </span>
+          </div>
+
+          <div class="visual" aria-hidden="true">
+            <svg class="network" viewBox="0 0 220 276" fill="none">
+              <g stroke="#82d8cc" stroke-linecap="round">
+                <path d="M28 56h164M28 48v14m41-10v8m41-12v14m41-10v8m41-12v14"/>
+                <path d="M28 218h164M28 212v12m164-12v12" stroke-dasharray="3 5"/>
+              </g>
+              <g fill="#38bca4" stroke="#90eddb" stroke-width="1.2">
+                <rect x="28" y="76" width="78" height="24" rx="4"/>
+                <rect x="114" y="76" width="78" height="24" rx="4"/>
+                <rect x="28" y="109" width="36" height="24" rx="4" fill="#cef8e7"/>
+                <rect x="72" y="109" width="34" height="24" rx="4" fill="#1a756e"/>
+                <rect x="114" y="109" width="78" height="24" rx="4" fill="#1a756e"/>
+                <rect x="28" y="142" width="164" height="24" rx="4" fill="#1a756e"/>
+                <rect x="28" y="175" width="120" height="24" rx="4"/>
+                <rect x="156" y="175" width="36" height="24" rx="4" fill="#cef8e7"/>
+              </g>
+            </svg>
+          </div>
+        </a>
+      </div>
     </main>
 
     <footer>
