@@ -307,6 +307,9 @@
     .wire-layout .s4 {
       --c: var(--c4);
     }
+    .wire-layout .s5 {
+      --c: #8264b6;
+    }
     .wire-layout .band {
       fill: color-mix(in srgb, var(--c) 10%, var(--bg));
     }
@@ -407,6 +410,8 @@
       4: [
         [8, "Ping 请求"],
         [0, "Ping 应答"],
+        [10, "RS 路由器请求"],
+        [9, "RA 路由器通告"],
         [33, "端口不可达"],
         [34, "需要分片"],
         [11, "TTL 超时"],
@@ -451,8 +456,14 @@
     function ethernetHeader(destination, source, tagged, etherType) {
       return [...bytes(destination), ...bytes(source), ...(tagged ? [0x81, 0, 0, 100] : []), ...w16(etherType)];
     }
+    // Insert the optional VLAN tag into an already padded Ethernet frame.
+    function ethernetPadding(payloadLength) {
+      return Array(Math.max(0, 46 - payloadLength)).fill(0);
+    }
     function icmpFrame(v, k, tag) {
       const ipv4 = v === 4,
+        rs4 = ipv4 && k === 10,
+        ra4 = ipv4 && k === 9,
         ns = k === 135,
         na = k === 136,
         rs = k === 133,
@@ -462,16 +473,22 @@
         code = k === 33 ? 3 : k === 34 ? 4 : 0;
       const title = types[v].find((a) => a[0] === k)[1];
       const rev = na || ra || k === 0 || k === 129,
-        hop = ipv4 || echo || k === 2 ? 64 : 255;
+        hop = rs4 || ra4 ? 1 : ipv4 || echo || k === 2 ? 64 : 255;
       const A = "02:00:00:00:00:10",
         B = "02:00:00:00:00:20",
         G = "02:00:00:00:00:01";
       const a = ipv4 ? "192.0.2.10" : "2001:db8:1::10",
         b = ipv4 ? "192.0.2.20" : "2001:db8:1::20";
-      const src = ra ? "fe80::1" : rs ? "fe80::10" : rev ? b : a;
-      const dst = ns ? "ff02::1:ff00:20" : rs ? "ff02::2" : ra ? "ff02::1" : rev ? a : b;
-      const sm = ra ? G : rev ? B : A,
-        dm = ns ? "33:33:ff:00:00:20" : rs ? "33:33:00:00:00:02" : ra ? "33:33:00:00:00:01" : rev ? A : B;
+      let src = ra ? "fe80::1" : rs ? "fe80::10" : rev ? b : a;
+      let dst = ns ? "ff02::1:ff00:20" : rs ? "ff02::2" : ra ? "ff02::1" : rev ? a : b;
+      const sm = ra || ra4 ? G : rev ? B : A;
+      let dm = ns ? "33:33:ff:00:00:20" : rs ? "33:33:00:00:00:02" : ra ? "33:33:00:00:00:01" : rev ? A : B;
+      // RFC 1256, section 3. Use the multicast forms and one advertised address.
+      if (rs4 || ra4) {
+        src = rs4 ? a : "192.0.2.1";
+        dst = rs4 ? "224.0.0.2" : "224.0.0.1";
+        dm = rs4 ? "01:00:5e:00:00:02" : "01:00:5e:00:00:01";
+      }
       const ether = ethernetHeader(dm, sm, tag, ipv4 ? 0x0800 : 0x86dd);
       const pad = Array.from({ length: 32 }, (_, i) => i);
       const option = [na ? 2 : 1, 1, ...bytes(sm)];
@@ -515,7 +532,11 @@
         h.splice(10, 2, ...w16(sum(h)));
         return h;
       };
-      if (!echo && ipv4)
+      const advertisement = ra4 ? { lifetime: 1800, preference: 100 } : null;
+      if (rs4) rest = w32(0);
+      else if (ra4)
+        rest = [1, 2, ...w16(advertisement.lifetime), ...ipv4Bytes(src), ...w32(advertisement.preference)];
+      else if (!echo && ipv4)
         rest = [
           ...w32(k === 34 ? 1400 : 0),
           ...v4ip(k === 34 ? 1500 : 60, 17, b, a, k === 11 ? 1 : 64),
@@ -551,10 +572,14 @@
       const ip = ipv4
         ? v4ip(20 + icmp.length, 1, src, dst, hop)
         : [96, 0, 0, 0, ...w16(icmp.length), 58, hop, ...ip6(src), ...ip6(dst)];
-      const frame = [...ether, ...ip, ...icmp],
+      const padding = ethernetPadding(ip.length + icmp.length);
+      const frame = [...ether, ...ip, ...icmp, ...padding],
         crc = fcs(frame);
       return {
         ipv4,
+        rs4,
+        ra4,
+        advertisement,
         ns,
         na,
         rs,
@@ -571,6 +596,7 @@
         ether,
         ip,
         icmp,
+        padding,
         ck,
         frame,
         crc,
@@ -589,8 +615,7 @@
         ...bytes(sender.mac), ...ipv4Bytes(sender.ip),
         ...bytes(tha), ...ipv4Bytes(target.ip),
       ];
-      // Insert the optional VLAN tag into an already padded ARP frame.
-      const padding = Array(18).fill(0);
+      const padding = ethernetPadding(arp.length);
       const frame = [...ether, ...arp, ...padding];
       return {
         request,
@@ -613,21 +638,13 @@
       const data = isArp ? arpFrame(k, tag) : icmpFrame(v, k, tag);
       const { title, sm, dm, ether, frame, crc } = data;
       const { request, sender, target, tha, arp, padding } = data;
-      const { ipv4, ns, na, rs, ra, echo, hop, type, code, src, dst, ip, icmp, ck } = data;
+      const { ipv4, rs4, ra4, ns, na, rs, ra, echo, hop, type, code, src, dst, ip, icmp, ck } = data;
       const heading = isArp ? title : "ICMPv" + v + " · " + title;
-      const layers = isArp
-        ? [
-            [ether.length, 1],
-            [arp.length, 3],
-            [padding.length, 2],
-            [4, 4],
-          ]
-        : [
-            [ether.length, 1],
-            [ip.length, 2],
-            [icmp.length, 3],
-            [4, 4],
-          ];
+      const layers = [[ether.length, 1]];
+      if (!isArp) layers.push([ip.length, 2]);
+      layers.push([isArp ? arp.length : icmp.length, 3]);
+      if (padding.length) layers.push([padding.length, 5]);
+      layers.push([4, 4]);
       const tight = width < 540,
         tiny = width < 425,
         mid = width < 630;
@@ -707,7 +724,7 @@
         : ns && !mid
           ? "目的 MAC · 请求节点组播"
           : "目的 MAC";
-      one(6, destinationLabel, dm, isArp || ns);
+      one(6, rs4 || ra4 ? "目的 MAC · 组播" : destinationLabel, dm, isArp || ns || rs4 || ra4);
       one(6, "源 MAC", sm);
       if (tag)
         row(4, [
@@ -732,8 +749,6 @@
         one(6, request ? "目标 MAC · THA（待解析）" : "目标 MAC · THA", tha, request);
         one(4, "目标 IPv4 · TPA", target.ip, request);
         y += 9;
-        tone = 2;
-        one(padding.length, "以太网填充 · Padding", "18 B · 全零");
       } else {
         section(2, ipv4 ? "IPv4 首部" : "IPv6 基本首部", ipv4 ? "20 B · 无选项" : "40 B · 无扩展头");
         if (ipv4) {
@@ -749,7 +764,7 @@
             [13, "分片偏移", "0"],
           ]);
           row(4, [
-            [8, "TTL", 64],
+            [8, "TTL", hop, rs4 || ra4],
             [8, tight ? "协议" : "Protocol", "1", true],
             [16, "首部校验和", hex(ip[10] * 256 + ip[11])],
           ]);
@@ -766,7 +781,9 @@
           ]);
         }
         one(ipv4 ? 4 : 16, "源地址", src);
-        one(ipv4 ? 4 : 16, ns ? "目的地址 · 请求节点组播" : "目的地址", dst, ns);
+        const dstLabel = rs4 ? "目的地址 · 所有路由器" : ra4 ? "目的地址 · 所有主机" :
+          ns ? "目的地址 · 请求节点组播" : "目的地址";
+        one(ipv4 ? 4 : 16, dstLabel, dst, ns || rs4 || ra4);
         y += 8;
         section(3, "ICMPv" + v + "  ·  " + title, icmp.length + " B");
         row(4, [
@@ -780,6 +797,17 @@
             [16, "序列号 · 16 位", "1"],
           ]);
           one(32, "回显数据 · 32 B", "00 01 02 … 1E 1F");
+        } else if (rs4) {
+          one(4, "保留字段 · Reserved", "0x00000000");
+        } else if (ra4) {
+          const { lifetime, preference } = data.advertisement;
+          row(4, [
+            [8, mid ? "地址数" : "地址数 · Num Addrs", icmp[4]],
+            [8, width < 710 ? "条目长度" : "条目长度 · Addr Entry Size", icmp[5] + " × 4 B"],
+            [16, "有效期 · Lifetime", lifetime + " s"],
+          ]);
+          one(4, "路由器地址 · Router Address", src, true);
+          one(4, "优先级 · Preference Level", preference, true);
         } else if (ns || na || rs || ra) {
           if (ra) {
             row(4, [
@@ -815,6 +843,10 @@
           one(icmp.length - 8, "引用的原始 IP 报文开头", ipv4 ? "20 B 首部 + 8 B 数据" : "40 B 首部 + 1192 B 数据");
         }
         y += 8;
+      }
+      if (padding.length) {
+        tone = 5;
+        one(padding.length, "以太网填充 · Padding", padding.length + " B · 全零");
       }
       tone = 4;
       one(4, "以太网帧尾 · FCS", crc);
@@ -853,6 +885,7 @@
     const save = document.querySelector("#save");
     const error = document.querySelector("#error");
     const versions = { icmpv4: 4, icmpv6: 6, arp: "arp" };
+    const routerLinks = { "#icmpv4-rs": 10, "#icmpv4-ra": 9 };
     const choices = new Map();
     let version;
     let lastWidth = 0;
@@ -864,6 +897,10 @@
       const kind = Number(select.value);
       choices.set(version, { kind, tagged: vlan.checked });
       drawing.innerHTML = layout(version, kind, vlan.checked, width);
+      const link = version === 4 && Object.keys(routerLinks).find((key) => routerLinks[key] === kind);
+      if ((link || routerLinks[location.hash]) && link !== location.hash) {
+        history.replaceState(null, "", link || location.href.split("#")[0]);
+      }
     }
     function switchProtocol() {
       version = versions[protocols.querySelector(":checked").value];
@@ -877,7 +914,16 @@
     protocols.addEventListener("change", switchProtocol);
     select.addEventListener("change", render);
     vlan.addEventListener("change", render);
-    switchProtocol();
+    function openPacket() {
+      const kind = routerLinks[location.hash];
+      if (kind) {
+        document.getElementById("icmpv4").checked = true;
+        choices.set(4, { kind, tagged: false });
+      }
+      switchProtocol();
+    }
+    window.addEventListener("hashchange", openPacket);
+    openPacket();
     new ResizeObserver(() => {
       if (Math.floor(drawing.getBoundingClientRect().width) !== lastWidth) render();
     }).observe(drawing);
